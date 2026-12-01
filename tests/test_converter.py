@@ -4,10 +4,18 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
 
-from app.core.converter import ConversionError, PPTConverter, WordConverter
+from app.config import DEFAULT_OUTPUT_DIR
+from app.core.converter import (
+    ConversionError,
+    ImageConverter,
+    PPTConverter,
+    WordConverter,
+)
 from app.core.validator import (
+    collect_image_files,
     collect_ppt_files,
     collect_word_files,
+    is_valid_image_file,
     is_valid_ppt_file,
     is_valid_word_file,
     resolve_output_path,
@@ -36,7 +44,7 @@ def test_resolve_output_path(tmp_path: Path) -> None:
     src = tmp_path / "slides.pptx"
     out_dir = tmp_path / "pdfs"
 
-    assert resolve_output_path(src) == tmp_path / "slides.pdf"
+    assert resolve_output_path(src) == DEFAULT_OUTPUT_DIR / "slides.pdf"
     assert resolve_output_path(src, out_dir) == out_dir / "slides.pdf"
 
 
@@ -156,3 +164,25 @@ def test_word_converter_rejects_unsupported_extension(tmp_path: Path) -> None:
     converter = WordConverter()
     with pytest.raises(ValueError):
         converter.convert(bad)
+
+
+def test_image_converter_converts_rgba_png_and_jpg_to_pdf(tmp_path: Path) -> None:
+    from PIL import Image
+    from pypdf import PdfReader
+
+    png_path = tmp_path / "logo.png"
+    jpg_path = tmp_path / "photo.jpg"
+    Image.new("RGBA", (120, 80), (255, 0, 0, 128)).save(png_path)
+    Image.new("RGB", (200, 150), (0, 128, 255)).save(jpg_path)
+
+    assert is_valid_image_file(png_path)
+    assert is_valid_image_file(jpg_path)
+    assert collect_image_files([tmp_path]) == [png_path.resolve(), jpg_path.resolve()]
+
+    out_dir = tmp_path / "pdfs"
+    converter = ImageConverter()
+    results = converter.convert_batch([png_path, jpg_path], output_dir=out_dir)
+
+    assert all(r.success for r in results)
+    assert len(PdfReader(str(out_dir / "logo.pdf")).pages) == 1
+    assert len(PdfReader(str(out_dir / "photo.pdf")).pages) == 1

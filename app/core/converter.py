@@ -7,7 +7,7 @@ import subprocess
 import sys
 from typing import Callable
 
-from app.config import SUPPORTED_EXTENSIONS, WORD_EXTENSIONS
+from app.config import IMAGE_EXTENSIONS, SUPPORTED_EXTENSIONS, WORD_EXTENSIONS
 from app.core.validator import resolve_output_path
 
 PP_SAVE_AS_PDF = 32
@@ -214,3 +214,45 @@ class WordConverter(_BaseOfficeConverter):
                 except Exception:
                     pass
             pythoncom.CoUninitialize()
+
+
+class ImageConverter(_BaseOfficeConverter):
+    """Handles converting image files (.png, .jpg, .webp, etc.) to PDF."""
+
+    supported_extensions = IMAGE_EXTENSIONS
+
+    def convert(self, input_path: Path, output_path: Path | None = None) -> Path:
+        """Convert a single image file to an RGB PDF and return the output path."""
+        src = Path(input_path).resolve()
+        if not src.exists():
+            raise FileNotFoundError(f"Input file not found: {src}")
+        if not src.is_file() or src.suffix.lower() not in self.supported_extensions:
+            raise ValueError(f"Unsupported file type: {src.suffix}")
+
+        dst = (
+            Path(output_path).resolve()
+            if output_path is not None
+            else resolve_output_path(src)
+        )
+        dst.parent.mkdir(parents=True, exist_ok=True)
+
+        from PIL import Image
+
+        with Image.open(src) as img:
+            rgb = self._to_rgb(img)
+            rgb.save(dst, "PDF", resolution=100.0)
+        return dst
+
+    @staticmethod
+    def _to_rgb(img) -> "Image.Image":
+        """Convert any image mode (including RGBA/palette) onto a white RGB canvas."""
+        from PIL import Image
+
+        if img.mode in ("RGBA", "LA") or (
+            img.mode == "P" and "transparency" in img.info
+        ):
+            rgba = img.convert("RGBA")
+            background = Image.new("RGB", rgba.size, (255, 255, 255))
+            background.paste(rgba, mask=rgba.split()[3])
+            return background
+        return img.convert("RGB") if img.mode != "RGB" else img

@@ -4,12 +4,21 @@ from pathlib import Path
 import threading
 from tkinter import filedialog, messagebox
 from typing import Callable
+import webbrowser
 import customtkinter as ctk
 
-from app.config import APP_NAME, APP_VERSION, WINDOW_SIZE
-from app.core.converter import ConversionResult, PPTConverter, WordConverter
+from app.config import (
+    APP_NAME,
+    APP_VERSION,
+    AUTHOR_NAME,
+    DEFAULT_OUTPUT_DIR,
+    GITHUB_URL,
+    WINDOW_SIZE,
+)
+from app.core.converter import ConversionResult, ImageConverter, PPTConverter, WordConverter
 from app.core.pdf_merger import MergeResult, PDFMerger
 from app.core.validator import (
+    collect_image_files,
     collect_pdf_files,
     collect_ppt_files,
     collect_word_files,
@@ -49,7 +58,7 @@ class _OfficeConvertPanel:
         self._accent_color = accent_color
 
         self._files: list[Path] = []
-        self._output_dir: Path | None = None
+        self._output_dir: Path = DEFAULT_OUTPUT_DIR
         self._is_converting = False
 
         self._build(parent, empty_text)
@@ -113,11 +122,11 @@ class _OfficeConvertPanel:
         ).pack(side="left", padx=(0, 8))
         self._output_entry = ctk.CTkEntry(
             output_row,
-            placeholder_text="Same folder as source file (default)",
             fg_color="#F8FAFC",
             border_color="#E2E8F0",
             text_color=TEXT_DARK,
         )
+        self._output_entry.insert(0, str(self._output_dir))
         self._output_entry.configure(state="readonly")
         self._output_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
@@ -340,7 +349,7 @@ class MainWindow:
         self._merger = PDFMerger()
         self._pdf_files: list[Path] = []
         self._pdf_page_counts: dict[Path, int] = {}
-        self._pdf_output_file: Path | None = None
+        self._pdf_output_file: Path = DEFAULT_OUTPUT_DIR / "merged.pdf"
         self._is_merging = False
 
         self._views: dict[str, ctk.CTkFrame] = {}
@@ -351,6 +360,8 @@ class MainWindow:
         self.show_view("home")
 
     def _build_ui(self) -> None:
+        self._build_footer_credit()
+
         self._container = ctk.CTkFrame(self.root, fg_color=BG_CANVAS)
         self._container.pack(fill="both", expand=True)
 
@@ -394,6 +405,27 @@ class MainWindow:
             ),
         )
         self._build_tool_view(
+            key="image",
+            title="Image to PDF",
+            subtitle="Convert PNG, JPG, WebP, BMP, and TIFF images into crisp PDF pages.",
+            badge_text="I",
+            badge_color="#65A30D",
+            builder=lambda body: _OfficeConvertPanel(
+                root=self.root,
+                parent=body,
+                converter=ImageConverter(),
+                merger=self._merger,
+                collector=collect_image_files,
+                file_dialog_title="Select Image Files",
+                file_types=[
+                    ("Image Files", "*.png *.jpg *.jpeg *.bmp *.webp *.tif *.tiff")
+                ],
+                empty_text="No images queued. Add PNG, JPG, WebP, BMP, or TIFF files.",
+                merged_filename="combined_images.pdf",
+                accent_color="#65A30D",
+            ),
+        )
+        self._build_tool_view(
             key="merge",
             title="Merge PDF",
             subtitle="Combine PDFs in exact order (1st, then 2nd, etc.) without deleting any page.",
@@ -401,6 +433,30 @@ class MainWindow:
             badge_color="#E85D3F",
             builder=self._build_merge_body,
         )
+
+    def _build_footer_credit(self) -> None:
+        """Render the bottom-left author credit and clickable GitHub link."""
+        footer = ctk.CTkFrame(self.root, fg_color=BG_CANVAS, height=28)
+        footer.pack(side="bottom", fill="x", padx=18, pady=(0, 8))
+
+        credit_lbl = ctk.CTkLabel(
+            footer,
+            text=f"Built by {AUTHOR_NAME}  •",
+            text_color=TEXT_MUTED,
+            font=ctk.CTkFont(size=12),
+        )
+        credit_lbl.pack(side="left", padx=(0, 4))
+
+        link_font = ctk.CTkFont(size=12, underline=True)
+        github_lbl = ctk.CTkLabel(
+            footer,
+            text="GitHub",
+            text_color="#2563EB",
+            font=link_font,
+            cursor="hand2",
+        )
+        github_lbl.pack(side="left")
+        github_lbl.bind("<Button-1>", lambda _e: webbrowser.open(GITHUB_URL))
 
     def _build_home_view(self) -> None:
         home = ctk.CTkFrame(self._container, fg_color=BG_CANVAS)
@@ -465,6 +521,14 @@ class MainWindow:
                 "W",
                 "#3B6FD8",
                 lambda: self.show_view("word"),
+            ),
+            (
+                "Convert to PDF",
+                "Image to PDF",
+                "Convert PNG, JPG, WebP, and BMP images into PDF pages or one combined PDF.",
+                "I",
+                "#65A30D",
+                lambda: self.show_view("image"),
             ),
             (
                 "Organize PDF",
@@ -643,11 +707,11 @@ class MainWindow:
         ).pack(side="left", padx=(0, 8))
         self._pdf_output_entry = ctk.CTkEntry(
             output_row,
-            placeholder_text="merged.pdf in first PDF's folder (default)",
             fg_color="#F8FAFC",
             border_color="#E2E8F0",
             text_color=TEXT_DARK,
         )
+        self._pdf_output_entry.insert(0, str(self._pdf_output_file))
         self._pdf_output_entry.configure(state="readonly")
         self._pdf_output_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
 

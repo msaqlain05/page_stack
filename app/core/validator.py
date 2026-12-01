@@ -1,7 +1,13 @@
 """Input and output path validation helpers."""
 
 from pathlib import Path
-from app.config import PDF_EXTENSIONS, SUPPORTED_EXTENSIONS, WORD_EXTENSIONS
+from app.config import (
+    DEFAULT_OUTPUT_DIR,
+    IMAGE_EXTENSIONS,
+    PDF_EXTENSIONS,
+    SUPPORTED_EXTENSIONS,
+    WORD_EXTENSIONS,
+)
 
 
 def _has_extension(file_path: Path, extensions: tuple[str, ...]) -> bool:
@@ -26,7 +32,7 @@ def is_valid_pdf_file(file_path: Path) -> bool:
 
 def resolve_output_path(input_path: Path, output_dir: Path | None = None) -> Path:
     """Resolve the destination PDF path for a given document file."""
-    target_dir = output_dir if output_dir is not None else input_path.parent
+    target_dir = output_dir if output_dir is not None else DEFAULT_OUTPUT_DIR
     return target_dir / f"{input_path.stem}.pdf"
 
 
@@ -63,3 +69,13 @@ def collect_word_files(paths: list[Path]) -> list[Path]:
 def collect_pdf_files(paths: list[Path]) -> list[Path]:
     """Collect unique, valid PDF files from a list of files or directories."""
     return _collect_files(paths, PDF_EXTENSIONS)
+
+
+def is_valid_image_file(file_path: Path) -> bool:
+    """Return True if the file exists and has a supported image extension."""
+    return _has_extension(file_path, IMAGE_EXTENSIONS)
+
+
+def collect_image_files(paths: list[Path]) -> list[Path]:
+    """Collect unique, valid image files from a list of files or directories."""
+    return _collect_files(paths, IMAGE_EXTENSIONS)
