@@ -1,6 +1,8 @@
-# PPT to PDF Converter
+# PageStack
 
-A Python desktop application with a modern UI for converting PowerPoint (`.ppt`, `.pptx`) files to PDF.
+A Python desktop application with a modern card-based UI for converting PowerPoint (`.ppt`, `.pptx`), Word (`.doc`, `.docx`), and images (`.png`, `.jpg`, `.webp`, etc.) to PDF, and merging multiple PDFs in exact order without losing a single page.
+
+**GitHub:** [msaqlain05](https://github.com/msaqlain05)
 
 ## Project Structure
 

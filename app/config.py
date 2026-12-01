@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-APP_NAME = "PPT, Word & PDF Studio"
+APP_NAME = "PageStack"
 APP_VERSION = "0.5.0"
 AUTHOR_NAME = "Saqlain"
 GITHUB_URL = "https://github.com/msaqlain05"
