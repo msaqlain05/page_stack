@@ -1,4 +1,4 @@
-"""Main application window with PPT-to-PDF, Word-to-PDF, and PDF Merger tabs."""
+"""Main application window with iLovePDF-style card dashboard and tool views."""
 
 from pathlib import Path
 import threading
@@ -14,11 +14,17 @@ from app.core.validator import (
     collect_ppt_files,
     collect_word_files,
 )
-from app.ui.components import FileListFrame
+from app.ui.components import FileListFrame, ToolCard
+
+ACCENT_PRIMARY = "#E85D3F"
+ACCENT_HOVER = "#D1492C"
+BG_CANVAS = "#F5F6FA"
+TEXT_DARK = "#111827"
+TEXT_MUTED = "#6B7280"
 
 
 class _OfficeConvertPanel:
-    """Reusable tab panel for batch converting office files (PPT or Word) to PDF."""
+    """Reusable tool workspace for batch converting PPT or Word files to PDF."""
 
     def __init__(
         self,
@@ -31,6 +37,7 @@ class _OfficeConvertPanel:
         file_types: list[tuple[str, str]],
         empty_text: str,
         merged_filename: str,
+        accent_color: str = ACCENT_PRIMARY,
     ) -> None:
         self._root = root
         self._converter = converter
@@ -39,6 +46,7 @@ class _OfficeConvertPanel:
         self._file_dialog_title = file_dialog_title
         self._file_types = file_types
         self._merged_filename = merged_filename
+        self._accent_color = accent_color
 
         self._files: list[Path] = []
         self._output_dir: Path | None = None
@@ -48,15 +56,29 @@ class _OfficeConvertPanel:
 
     def _build(self, parent: ctk.CTkFrame, empty_text: str) -> None:
         toolbar = ctk.CTkFrame(parent, fg_color="transparent")
-        toolbar.pack(fill="x", pady=(4, 8))
+        toolbar.pack(fill="x", pady=(4, 10))
 
         self._add_files_btn = ctk.CTkButton(
-            toolbar, text="Add Files", width=110, command=self._on_add_files
+            toolbar,
+            text="Add Files",
+            width=115,
+            height=34,
+            corner_radius=8,
+            fg_color=self._accent_color,
+            command=self._on_add_files,
         )
         self._add_files_btn.pack(side="left", padx=(0, 8))
 
         self._add_folder_btn = ctk.CTkButton(
-            toolbar, text="Add Folder", width=110, command=self._on_add_folder
+            toolbar,
+            text="Add Folder",
+            width=115,
+            height=34,
+            corner_radius=8,
+            fg_color="#F3F4F6",
+            text_color=TEXT_DARK,
+            hover_color="#E5E7EB",
+            command=self._on_add_folder,
         )
         self._add_folder_btn.pack(side="left", padx=(0, 8))
 
@@ -64,7 +86,11 @@ class _OfficeConvertPanel:
             toolbar,
             text="Clear List",
             width=100,
-            fg_color=("gray75", "gray30"),
+            height=34,
+            corner_radius=8,
+            fg_color="#F3F4F6",
+            text_color=TEXT_MUTED,
+            hover_color="#FEE2E2",
             command=self._on_clear,
         )
         self._clear_btn.pack(side="right")
@@ -75,54 +101,68 @@ class _OfficeConvertPanel:
             on_move_up=lambda idx: self._move_item(idx, -1),
             on_move_down=lambda idx: self._move_item(idx, 1),
             empty_text=empty_text,
-            height=180,
+            height=210,
         )
-        self._file_list.pack(fill="both", expand=True, pady=(0, 10))
+        self._file_list.pack(fill="both", expand=True, pady=(0, 12))
 
         output_row = ctk.CTkFrame(parent, fg_color="transparent")
-        output_row.pack(fill="x", pady=(0, 8))
+        output_row.pack(fill="x", pady=(0, 10))
 
-        ctk.CTkLabel(output_row, text="Output Folder:").pack(side="left", padx=(0, 8))
+        ctk.CTkLabel(
+            output_row, text="Output Folder:", text_color=TEXT_DARK
+        ).pack(side="left", padx=(0, 8))
         self._output_entry = ctk.CTkEntry(
-            output_row, placeholder_text="Same folder as source file (default)"
+            output_row,
+            placeholder_text="Same folder as source file (default)",
+            fg_color="#F8FAFC",
+            border_color="#E2E8F0",
+            text_color=TEXT_DARK,
         )
         self._output_entry.configure(state="readonly")
         self._output_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
         self._browse_btn = ctk.CTkButton(
-            output_row, text="Browse", width=90, command=self._on_select_output_dir
+            output_row,
+            text="Browse",
+            width=90,
+            fg_color="#F3F4F6",
+            text_color=TEXT_DARK,
+            hover_color="#E5E7EB",
+            command=self._on_select_output_dir,
         )
         self._browse_btn.pack(side="left")
 
         option_row = ctk.CTkFrame(parent, fg_color="transparent")
-        option_row.pack(fill="x", pady=(0, 10))
+        option_row.pack(fill="x", pady=(0, 12))
 
         self._merge_var = ctk.BooleanVar(value=False)
         self._merge_chk = ctk.CTkCheckBox(
             option_row,
             text="Also merge all converted PDFs into one PDF (in order)",
+            text_color=TEXT_DARK,
+            fg_color=self._accent_color,
             variable=self._merge_var,
         )
         self._merge_chk.pack(side="left")
 
-        self._progress = ctk.CTkProgressBar(parent)
+        self._progress = ctk.CTkProgressBar(parent, progress_color=self._accent_color)
         self._progress.set(0)
-        self._progress.pack(fill="x", pady=(0, 6))
+        self._progress.pack(fill="x", pady=(0, 8))
 
         footer = ctk.CTkFrame(parent, fg_color="transparent")
         footer.pack(fill="x")
 
-        self._status_label = ctk.CTkLabel(
-            footer, text="Ready", text_color=("gray45", "gray65")
-        )
+        self._status_label = ctk.CTkLabel(footer, text="Ready", text_color=TEXT_MUTED)
         self._status_label.pack(side="left")
 
         self._convert_btn = ctk.CTkButton(
             footer,
             text="Convert to PDF",
-            width=150,
-            height=36,
-            font=ctk.CTkFont(weight="bold"),
+            width=165,
+            height=40,
+            corner_radius=10,
+            fg_color=self._accent_color,
+            font=ctk.CTkFont(size=14, weight="bold"),
             command=self._on_convert,
         )
         self._convert_btn.pack(side="right")
@@ -286,16 +326,16 @@ class _OfficeConvertPanel:
 
 
 class MainWindow:
-    """Main GUI window for PPT, Word & PDF Studio."""
+    """Main GUI window with modern card-grid dashboard and dedicated tool views."""
 
     def __init__(self) -> None:
-        ctk.set_appearance_mode("System")
+        ctk.set_appearance_mode("Light")
         ctk.set_default_color_theme("blue")
 
-        self.root = ctk.CTk()
+        self.root = ctk.CTk(fg_color=BG_CANVAS)
         self.root.title(f"{APP_NAME} v{APP_VERSION}")
         self.root.geometry(WINDOW_SIZE)
-        self.root.minsize(720, 540)
+        self.root.minsize(820, 560)
 
         self._merger = PDFMerger()
         self._pdf_files: list[Path] = []
@@ -303,71 +343,272 @@ class MainWindow:
         self._pdf_output_file: Path | None = None
         self._is_merging = False
 
+        self._views: dict[str, ctk.CTkFrame] = {}
+        self._filter_buttons: dict[str, ctk.CTkButton] = {}
+        self._cards: list[tuple[str, ToolCard]] = []
+
         self._build_ui()
+        self.show_view("home")
 
     def _build_ui(self) -> None:
-        """Construct the tabbed UI layout."""
-        container = ctk.CTkFrame(self.root, fg_color="transparent")
-        container.pack(fill="both", expand=True, padx=18, pady=14)
+        self._container = ctk.CTkFrame(self.root, fg_color=BG_CANVAS)
+        self._container.pack(fill="both", expand=True)
 
-        header = ctk.CTkLabel(
-            container,
-            text=APP_NAME,
-            font=ctk.CTkFont(size=22, weight="bold"),
+        self._build_home_view()
+        self._build_tool_view(
+            key="ppt",
+            title="PPT to PDF",
+            subtitle="Convert PowerPoint presentations (.ppt, .pptx) into crisp PDF files.",
+            badge_text="P",
+            badge_color="#E85D3F",
+            builder=lambda body: _OfficeConvertPanel(
+                root=self.root,
+                parent=body,
+                converter=PPTConverter(),
+                merger=self._merger,
+                collector=collect_ppt_files,
+                file_dialog_title="Select PowerPoint Files",
+                file_types=[("PowerPoint Files", "*.ppt *.pptx")],
+                empty_text="No PowerPoint files queued. Add .ppt or .pptx files to convert.",
+                merged_filename="combined_presentations.pdf",
+                accent_color="#E85D3F",
+            ),
         )
-        header.pack(anchor="w")
+        self._build_tool_view(
+            key="word",
+            title="Word to PDF",
+            subtitle="Convert Word documents (.doc, .docx) into clean, ready-to-share PDFs.",
+            badge_text="W",
+            badge_color="#3B6FD8",
+            builder=lambda body: _OfficeConvertPanel(
+                root=self.root,
+                parent=body,
+                converter=WordConverter(),
+                merger=self._merger,
+                collector=collect_word_files,
+                file_dialog_title="Select Word Documents",
+                file_types=[("Word Documents", "*.doc *.docx")],
+                empty_text="No Word documents queued. Add .doc or .docx files to convert.",
+                merged_filename="combined_documents.pdf",
+                accent_color="#3B6FD8",
+            ),
+        )
+        self._build_tool_view(
+            key="merge",
+            title="Merge PDF",
+            subtitle="Combine PDFs in exact order (1st, then 2nd, etc.) without deleting any page.",
+            badge_text="⇄",
+            badge_color="#E85D3F",
+            builder=self._build_merge_body,
+        )
+
+    def _build_home_view(self) -> None:
+        home = ctk.CTkFrame(self._container, fg_color=BG_CANVAS)
+        self._views["home"] = home
+
+        inner = ctk.CTkFrame(home, fg_color="transparent")
+        inner.pack(fill="both", expand=True, padx=32, pady=26)
+
+        title = ctk.CTkLabel(
+            inner,
+            text=APP_NAME,
+            text_color=TEXT_DARK,
+            font=ctk.CTkFont(size=26, weight="bold"),
+        )
+        title.pack(anchor="center")
 
         subtitle = ctk.CTkLabel(
-            container,
-            text="Convert PowerPoint & Word documents to PDF, or merge multiple PDFs without losing a single page.",
-            text_color=("gray45", "gray65"),
+            inner,
+            text="Every tool you need to convert and combine documents in one clean workspace",
+            text_color=TEXT_MUTED,
+            font=ctk.CTkFont(size=13),
         )
-        subtitle.pack(anchor="w", pady=(2, 10))
+        subtitle.pack(anchor="center", pady=(4, 18))
 
-        self._tabs = ctk.CTkTabview(container)
-        self._tabs.pack(fill="both", expand=True)
+        pills = ctk.CTkFrame(inner, fg_color="transparent")
+        pills.pack(anchor="center", pady=(0, 22))
 
-        ppt_tab = self._tabs.add("PPT to PDF")
-        word_tab = self._tabs.add("Word to PDF")
-        merge_tab = self._tabs.add("Merge PDFs")
+        for label in ("All Tools", "Convert to PDF", "Organize PDF"):
+            btn = ctk.CTkButton(
+                pills,
+                text=label,
+                height=32,
+                corner_radius=16,
+                border_width=1,
+                border_color="#D1D5DB",
+                fg_color="#FFFFFF",
+                text_color=TEXT_DARK,
+                hover_color="#F3F4F6",
+                command=lambda cat=label: self._apply_filter(cat),
+            )
+            btn.pack(side="left", padx=6)
+            self._filter_buttons[label] = btn
 
-        self._ppt_panel = _OfficeConvertPanel(
-            root=self.root,
-            parent=ppt_tab,
-            converter=PPTConverter(),
-            merger=self._merger,
-            collector=collect_ppt_files,
-            file_dialog_title="Select PowerPoint Files",
-            file_types=[("PowerPoint Files", "*.ppt *.pptx")],
-            empty_text="No PowerPoint files queued. Add .ppt or .pptx files to convert.",
-            merged_filename="combined_presentations.pdf",
+        self._grid_frame = ctk.CTkFrame(inner, fg_color="transparent")
+        self._grid_frame.pack(fill="both", expand=True)
+        for col in range(3):
+            self._grid_frame.grid_columnconfigure(col, weight=1, uniform="cards")
+
+        card_specs = [
+            (
+                "Convert to PDF",
+                "PPT to PDF",
+                "Turn your PowerPoint presentations (.ppt, .pptx) into crisp, shareable PDF documents.",
+                "P",
+                "#E85D3F",
+                lambda: self.show_view("ppt"),
+            ),
+            (
+                "Convert to PDF",
+                "Word to PDF",
+                "Easily convert DOC and DOCX documents into clean PDF files with accurate formatting.",
+                "W",
+                "#3B6FD8",
+                lambda: self.show_view("word"),
+            ),
+            (
+                "Organize PDF",
+                "Merge PDF",
+                "Combine PDFs in the exact order you want without deleting a single page.",
+                "⇄",
+                "#E85D3F",
+                lambda: self.show_view("merge"),
+            ),
+        ]
+
+        for cat, card_title, desc, badge, color, handler in card_specs:
+            card = ToolCard(
+                self._grid_frame,
+                title=card_title,
+                description=desc,
+                badge_text=badge,
+                badge_color=color,
+                on_click=handler,
+            )
+            self._cards.append((cat, card))
+
+        self._apply_filter("All Tools")
+
+    def _apply_filter(self, category: str) -> None:
+        for name, btn in self._filter_buttons.items():
+            if name == category:
+                btn.configure(fg_color=TEXT_DARK, text_color="#FFFFFF", border_color=TEXT_DARK)
+            else:
+                btn.configure(fg_color="#FFFFFF", text_color=TEXT_DARK, border_color="#D1D5DB")
+
+        for _, card in self._cards:
+            card.grid_forget()
+
+        visible = [
+            card for cat, card in self._cards if category == "All Tools" or cat == category
+        ]
+        for idx, card in enumerate(visible):
+            row, col = divmod(idx, 3)
+            card.grid(row=row, column=col, padx=10, pady=10, sticky="nsew")
+
+    def _build_tool_view(
+        self,
+        key: str,
+        title: str,
+        subtitle: str,
+        badge_text: str,
+        badge_color: str,
+        builder: Callable[[ctk.CTkFrame], None],
+    ) -> None:
+        view = ctk.CTkFrame(self._container, fg_color=BG_CANVAS)
+        self._views[key] = view
+
+        outer = ctk.CTkFrame(view, fg_color="transparent")
+        outer.pack(fill="both", expand=True, padx=28, pady=20)
+
+        top_bar = ctk.CTkFrame(outer, fg_color="transparent")
+        top_bar.pack(fill="x", pady=(0, 14))
+
+        back_btn = ctk.CTkButton(
+            top_bar,
+            text="← All Tools",
+            width=100,
+            height=32,
+            corner_radius=16,
+            fg_color="#FFFFFF",
+            text_color=TEXT_DARK,
+            border_width=1,
+            border_color="#D1D5DB",
+            hover_color="#F3F4F6",
+            command=lambda: self.show_view("home"),
         )
+        back_btn.pack(side="left", padx=(0, 14))
 
-        self._word_panel = _OfficeConvertPanel(
-            root=self.root,
-            parent=word_tab,
-            converter=WordConverter(),
-            merger=self._merger,
-            collector=collect_word_files,
-            file_dialog_title="Select Word Documents",
-            file_types=[("Word Documents", "*.doc *.docx")],
-            empty_text="No Word documents queued. Add .doc or .docx files to convert.",
-            merged_filename="combined_documents.pdf",
+        badge = ctk.CTkFrame(top_bar, width=34, height=34, corner_radius=8, fg_color=badge_color)
+        badge.pack(side="left", padx=(0, 10))
+        badge.pack_propagate(False)
+        ctk.CTkLabel(
+            badge,
+            text=badge_text,
+            text_color="#FFFFFF",
+            font=ctk.CTkFont(size=15, weight="bold"),
+        ).place(relx=0.5, rely=0.5, anchor="center")
+
+        title_box = ctk.CTkFrame(top_bar, fg_color="transparent")
+        title_box.pack(side="left", fill="x")
+        ctk.CTkLabel(
+            title_box,
+            text=title,
+            text_color=TEXT_DARK,
+            font=ctk.CTkFont(size=20, weight="bold"),
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            title_box,
+            text=subtitle,
+            text_color=TEXT_MUTED,
+            font=ctk.CTkFont(size=12),
+        ).pack(anchor="w")
+
+        card = ctk.CTkFrame(
+            outer,
+            fg_color="#FFFFFF",
+            corner_radius=14,
+            border_width=1,
+            border_color="#E2E8F0",
         )
+        card.pack(fill="both", expand=True)
 
-        self._build_merge_tab(merge_tab)
+        body = ctk.CTkFrame(card, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=20, pady=18)
+        builder(body)
 
-    def _build_merge_tab(self, parent: ctk.CTkFrame) -> None:
+    def show_view(self, key: str) -> None:
+        """Switch the active view between 'home' and a specific tool."""
+        for view in self._views.values():
+            view.pack_forget()
+        self._views[key].pack(fill="both", expand=True)
+
+    def _build_merge_body(self, parent: ctk.CTkFrame) -> None:
         toolbar = ctk.CTkFrame(parent, fg_color="transparent")
-        toolbar.pack(fill="x", pady=(4, 8))
+        toolbar.pack(fill="x", pady=(4, 10))
 
         self._pdf_add_files_btn = ctk.CTkButton(
-            toolbar, text="Add PDFs", width=110, command=self._on_add_pdf_files
+            toolbar,
+            text="Add PDFs",
+            width=115,
+            height=34,
+            corner_radius=8,
+            fg_color=ACCENT_PRIMARY,
+            hover_color=ACCENT_HOVER,
+            command=self._on_add_pdf_files,
         )
         self._pdf_add_files_btn.pack(side="left", padx=(0, 8))
 
         self._pdf_add_folder_btn = ctk.CTkButton(
-            toolbar, text="Add Folder", width=110, command=self._on_add_pdf_folder
+            toolbar,
+            text="Add Folder",
+            width=115,
+            height=34,
+            corner_radius=8,
+            fg_color="#F3F4F6",
+            text_color=TEXT_DARK,
+            hover_color="#E5E7EB",
+            command=self._on_add_pdf_folder,
         )
         self._pdf_add_folder_btn.pack(side="left", padx=(0, 8))
 
@@ -375,7 +616,11 @@ class MainWindow:
             toolbar,
             text="Clear List",
             width=100,
-            fg_color=("gray75", "gray30"),
+            height=34,
+            corner_radius=8,
+            fg_color="#F3F4F6",
+            text_color=TEXT_MUTED,
+            hover_color="#FEE2E2",
             command=self._on_clear_pdf,
         )
         self._pdf_clear_btn.pack(side="right")
@@ -386,29 +631,40 @@ class MainWindow:
             on_move_up=lambda idx: self._move_pdf(idx, -1),
             on_move_down=lambda idx: self._move_pdf(idx, 1),
             empty_text="Add 2 or more PDFs. Pages from #2 are appended after #1's last page, etc.",
-            height=180,
+            height=210,
         )
-        self._pdf_list.pack(fill="both", expand=True, pady=(0, 10))
+        self._pdf_list.pack(fill="both", expand=True, pady=(0, 12))
 
         output_row = ctk.CTkFrame(parent, fg_color="transparent")
-        output_row.pack(fill="x", pady=(0, 8))
+        output_row.pack(fill="x", pady=(0, 10))
 
-        ctk.CTkLabel(output_row, text="Merged PDF:").pack(side="left", padx=(0, 8))
+        ctk.CTkLabel(
+            output_row, text="Merged PDF:", text_color=TEXT_DARK
+        ).pack(side="left", padx=(0, 8))
         self._pdf_output_entry = ctk.CTkEntry(
             output_row,
             placeholder_text="merged.pdf in first PDF's folder (default)",
+            fg_color="#F8FAFC",
+            border_color="#E2E8F0",
+            text_color=TEXT_DARK,
         )
         self._pdf_output_entry.configure(state="readonly")
         self._pdf_output_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
 
         self._pdf_save_as_btn = ctk.CTkButton(
-            output_row, text="Save As", width=90, command=self._on_select_pdf_output
+            output_row,
+            text="Save As",
+            width=90,
+            fg_color="#F3F4F6",
+            text_color=TEXT_DARK,
+            hover_color="#E5E7EB",
+            command=self._on_select_pdf_output,
         )
         self._pdf_save_as_btn.pack(side="left")
 
-        self._pdf_progress = ctk.CTkProgressBar(parent)
+        self._pdf_progress = ctk.CTkProgressBar(parent, progress_color=ACCENT_PRIMARY)
         self._pdf_progress.set(0)
-        self._pdf_progress.pack(fill="x", pady=(0, 6))
+        self._pdf_progress.pack(fill="x", pady=(0, 8))
 
         footer = ctk.CTkFrame(parent, fg_color="transparent")
         footer.pack(fill="x")
@@ -416,16 +672,19 @@ class MainWindow:
         self._pdf_status_label = ctk.CTkLabel(
             footer,
             text="Ready — all pages are preserved in exact order",
-            text_color=("gray45", "gray65"),
+            text_color=TEXT_MUTED,
         )
         self._pdf_status_label.pack(side="left")
 
         self._pdf_merge_btn = ctk.CTkButton(
             footer,
             text="Merge PDFs",
-            width=150,
-            height=36,
-            font=ctk.CTkFont(weight="bold"),
+            width=165,
+            height=40,
+            corner_radius=10,
+            fg_color=ACCENT_PRIMARY,
+            hover_color=ACCENT_HOVER,
+            font=ctk.CTkFont(size=14, weight="bold"),
             command=self._on_merge_pdfs,
         )
         self._pdf_merge_btn.pack(side="right")
@@ -546,13 +805,13 @@ class MainWindow:
 
     def _run_pdf_merge(self, files: list[Path], output_path: Path) -> None:
         def on_progress(done: int, total: int, current_file: Path) -> None:
-            self._root.after(0, self._handle_pdf_progress, done, total, current_file)
+            self.root.after(0, self._handle_pdf_progress, done, total, current_file)
 
         try:
             result = self._merger.merge(files, output_path, on_progress=on_progress)
-            self._root.after(0, self._handle_pdf_complete, result, None)
+            self.root.after(0, self._handle_pdf_complete, result, None)
         except Exception as exc:
-            self._root.after(0, self._handle_pdf_complete, None, str(exc))
+            self.root.after(0, self._handle_pdf_complete, None, str(exc))
 
     def _handle_pdf_progress(self, done: int, total: int, current_file: Path) -> None:
         self._pdf_progress.set(done / total if total else 1)
