@@ -1,7 +1,7 @@
 """Input and output path validation helpers."""
 
 from pathlib import Path
-from app.config import PDF_EXTENSIONS, SUPPORTED_EXTENSIONS
+from app.config import PDF_EXTENSIONS, SUPPORTED_EXTENSIONS, WORD_EXTENSIONS
 
 
 def _has_extension(file_path: Path, extensions: tuple[str, ...]) -> bool:
@@ -14,13 +14,18 @@ def is_valid_ppt_file(file_path: Path) -> bool:
     return _has_extension(file_path, SUPPORTED_EXTENSIONS)
 
 
+def is_valid_word_file(file_path: Path) -> bool:
+    """Return True if the file exists and has a supported Word extension."""
+    return _has_extension(file_path, WORD_EXTENSIONS)
+
+
 def is_valid_pdf_file(file_path: Path) -> bool:
     """Return True if the file exists and has a .pdf extension."""
     return _has_extension(file_path, PDF_EXTENSIONS)
 
 
 def resolve_output_path(input_path: Path, output_dir: Path | None = None) -> Path:
-    """Resolve the destination PDF path for a given PowerPoint file."""
+    """Resolve the destination PDF path for a given document file."""
     target_dir = output_dir if output_dir is not None else input_path.parent
     return target_dir / f"{input_path.stem}.pdf"
 
@@ -48,6 +53,11 @@ def _collect_files(paths: list[Path], extensions: tuple[str, ...]) -> list[Path]
 def collect_ppt_files(paths: list[Path]) -> list[Path]:
     """Collect unique, valid PowerPoint files from a list of files or directories."""
     return _collect_files(paths, SUPPORTED_EXTENSIONS)
+
+
+def collect_word_files(paths: list[Path]) -> list[Path]:
+    """Collect unique, valid Word files from a list of files or directories."""
+    return _collect_files(paths, WORD_EXTENSIONS)
 
 
 def collect_pdf_files(paths: list[Path]) -> list[Path]:

@@ -4,10 +4,12 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 import pytest
 
-from app.core.converter import ConversionError, PPTConverter
+from app.core.converter import ConversionError, PPTConverter, WordConverter
 from app.core.validator import (
     collect_ppt_files,
+    collect_word_files,
     is_valid_ppt_file,
+    is_valid_word_file,
     resolve_output_path,
 )
 
@@ -109,3 +111,48 @@ def test_convert_batch_reports_progress_and_errors(tmp_path: Path) -> None:
     assert results[1].success is False
     assert results[1].error == "boom"
     assert progress_calls == [(1, 2, True), (2, 2, False)]
+
+
+def test_valid_word_files_and_collection(tmp_path: Path) -> None:
+    doc = tmp_path / "letter.doc"
+    docx = tmp_path / "report.DOCX"
+    pdf = tmp_path / "ignore.pdf"
+    doc.write_bytes(b"doc")
+    docx.write_bytes(b"docx")
+    pdf.write_bytes(b"pdf")
+
+    assert is_valid_word_file(doc)
+    assert is_valid_word_file(docx)
+    assert not is_valid_word_file(pdf)
+    assert collect_word_files([docx, tmp_path]) == [docx.resolve(), doc.resolve()]
+
+
+def test_word_converter_uses_libreoffice_on_non_windows(tmp_path: Path) -> None:
+    src = tmp_path / "report.docx"
+    src.write_bytes(b"docx")
+    out_dir = tmp_path / "out"
+
+    def fake_run(cmd, capture_output, text, check):
+        (out_dir / "report.pdf").write_bytes(b"%PDF-1.4")
+        return MagicMock(returncode=0, stderr="", stdout="")
+
+    converter = WordConverter()
+    with (
+        patch("app.core.converter.sys.platform", "linux"),
+        patch.object(WordConverter, "_find_soffice", return_value="soffice"),
+        patch("app.core.converter.subprocess.run", side_effect=fake_run) as mock_run,
+    ):
+        result = converter.convert(src, out_dir / "report.pdf")
+
+    assert result == (out_dir / "report.pdf").resolve()
+    assert result.is_file()
+    mock_run.assert_called_once()
+
+
+def test_word_converter_rejects_unsupported_extension(tmp_path: Path) -> None:
+    bad = tmp_path / "slides.pptx"
+    bad.write_bytes(b"pptx")
+
+    converter = WordConverter()
+    with pytest.raises(ValueError):
+        converter.convert(bad)
