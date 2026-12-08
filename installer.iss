@@ -1,6 +1,10 @@
 ; Inno Setup Script for PageStack
-#define MyAppName "PageStack"
-#define MyAppVersion "0.5.0"
+#ifndef MyAppName
+  #define MyAppName "PageStack"
+#endif
+#ifndef MyAppVersion
+  #define MyAppVersion "0.5.0"
+#endif
 #define MyAppPublisher "Saqlain"
 #define MyAppURL "https://github.com/msaqlain05/page_stack"
 #define MyAppExeName "PageStack.exe"
@@ -19,9 +23,11 @@ DefaultGroupName={#MyAppName}
 DisableDirPage=no
 DisableProgramGroupPage=yes
 AllowNoIcons=yes
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-OutputDir=installer
+OutputDir=F:\mydesktopapplication
 OutputBaseFilename=PageStack_Setup
 SetupIconFile=assets\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
