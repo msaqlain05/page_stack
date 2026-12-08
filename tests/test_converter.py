@@ -7,14 +7,17 @@ import pytest
 from app.config import DEFAULT_OUTPUT_DIR
 from app.core.converter import (
     ConversionError,
+    ExcelConverter,
     ImageConverter,
     PPTConverter,
     WordConverter,
 )
 from app.core.validator import (
+    collect_excel_files,
     collect_image_files,
     collect_ppt_files,
     collect_word_files,
+    is_valid_excel_file,
     is_valid_image_file,
     is_valid_ppt_file,
     is_valid_word_file,
@@ -216,3 +219,61 @@ def test_app_data_and_resource_paths() -> None:
     app_data = get_app_data_dir()
     assert app_data.name == APP_NAME
     assert get_resource_path("assets/app.ico").name == "app.ico"
+
+
+def test_valid_excel_files_and_collection(tmp_path: Path) -> None:
+    xls = tmp_path / "budget.xls"
+    xlsx = tmp_path / "sheet.XLSX"
+    txt = tmp_path / "notes.txt"
+    xls.write_bytes(b"xls")
+    xlsx.write_bytes(b"xlsx")
+    txt.write_text("skip")
+
+    assert is_valid_excel_file(xls)
+    assert is_valid_excel_file(xlsx)
+    assert not is_valid_excel_file(txt)
+    assert collect_excel_files([xlsx, tmp_path]) == [xlsx.resolve(), xls.resolve()]
+
+
+def test_excel_converter_uses_libreoffice_on_non_windows(tmp_path: Path) -> None:
+    src = tmp_path / "financials.xlsx"
+    src.write_bytes(b"xlsx")
+    out_dir = tmp_path / "out"
+
+    def fake_run(cmd, capture_output, text, check):
+        (out_dir / "financials.pdf").write_bytes(b"%PDF-1.4")
+        return MagicMock(returncode=0, stderr="", stdout="")
+
+    converter = ExcelConverter()
+    with (
+        patch("app.core.converter.sys.platform", "linux"),
+        patch.object(ExcelConverter, "_find_soffice", return_value="soffice"),
+        patch("app.core.converter.subprocess.run", side_effect=fake_run) as mock_run,
+    ):
+        result = converter.convert(src, out_dir / "financials.pdf")
+
+    assert result == (out_dir / "financials.pdf").resolve()
+    assert result.is_file()
+    mock_run.assert_called_once()
+
+
+def test_excel_converter_missing_office_and_libreoffice_error(tmp_path: Path) -> None:
+    xlsx = tmp_path / "data.xlsx"
+    xlsx.write_bytes(b"xlsx")
+    converter = ExcelConverter()
+
+    with (
+        patch("app.core.converter.sys.platform", "win32"),
+        patch.object(
+            ExcelConverter,
+            "_convert_with_windows_com",
+            side_effect=ConversionError("Excel failed: (-2147221005, 'Invalid class string')"),
+        ),
+        patch.object(ExcelConverter, "_find_soffice", return_value=None),
+    ):
+        with pytest.raises(ConversionError) as exc_info:
+            converter.convert(xlsx, tmp_path / "data.pdf")
+
+    msg = str(exc_info.value)
+    assert "Microsoft Excel is not installed" in msg
+    assert "LibreOffice was not found" in msg

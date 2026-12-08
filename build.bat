@@ -90,7 +90,7 @@ if not exist "%PROJECT_ROOT%\requirements.txt" (
     goto :fail
 )
 
-"%PYTHON_EXE%" -c "import customtkinter, PIL, pypdf, win32com.client, pytest, PyInstaller" >nul 2>&1
+"%PYTHON_EXE%" -c "import customtkinter, PIL, pypdf, pymupdf, win32com.client, pytest, PyInstaller" >nul 2>&1
 if errorlevel 1 (
     call :log "[4/8] Installing missing dependencies from requirements.txt and PyInstaller..."
     "%PYTHON_EXE%" -m pip install -r "%PROJECT_ROOT%\requirements.txt" pyinstaller >> "%LOG_FILE%" 2>&1

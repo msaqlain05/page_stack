@@ -7,7 +7,12 @@ import subprocess
 import sys
 from typing import Callable
 
-from app.config import IMAGE_EXTENSIONS, SUPPORTED_EXTENSIONS, WORD_EXTENSIONS
+from app.config import (
+    EXCEL_EXTENSIONS,
+    IMAGE_EXTENSIONS,
+    SUPPORTED_EXTENSIONS,
+    WORD_EXTENSIONS,
+)
 from app.core.validator import resolve_output_path
 
 PP_SAVE_AS_PDF = 32
@@ -240,6 +245,49 @@ class WordConverter(_BaseOfficeConverter):
             if word is not None:
                 try:
                     word.Quit()
+                except Exception:
+                    pass
+            pythoncom.CoUninitialize()
+
+
+class ExcelConverter(_BaseOfficeConverter):
+    """Handles converting Excel (.xls, .xlsx) workbooks to PDF."""
+
+    supported_extensions = EXCEL_EXTENSIONS
+    office_app_name = "Microsoft Excel"
+
+    def _convert_with_windows_com(self, src: Path, dst: Path) -> Path:
+        try:
+            import pythoncom
+            import win32com.client
+        except ImportError as exc:
+            raise ConversionError(
+                "pywin32 is required for Excel COM conversion on Windows."
+            ) from exc
+
+        pythoncom.CoInitialize()
+        excel = None
+        workbook = None
+        try:
+            excel = win32com.client.DispatchEx("Excel.Application")
+            excel.Visible = False
+            excel.DisplayAlerts = False
+            workbook = excel.Workbooks.Open(str(src), ReadOnly=True)
+            workbook.ExportAsFixedFormat(0, str(dst))
+            return dst
+        except Exception as exc:
+            raise ConversionError(
+                f"Excel failed to convert '{src.name}': {exc}"
+            ) from exc
+        finally:
+            if workbook is not None:
+                try:
+                    workbook.Close(SaveChanges=False)
+                except Exception:
+                    pass
+            if excel is not None:
+                try:
+                    excel.Quit()
                 except Exception:
                     pass
             pythoncom.CoUninitialize()

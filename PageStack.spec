@@ -10,6 +10,7 @@ hiddenimports = [
     'PIL',
     'PIL.Image',
     'pypdf',
+    'pymupdf',
 ]
 
 tmp_ret = collect_all('customtkinter')

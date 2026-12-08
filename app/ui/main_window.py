@@ -18,9 +18,22 @@ from app.config import (
     load_settings,
     save_settings,
 )
-from app.core.converter import ConversionResult, ImageConverter, PPTConverter, WordConverter
+from app.core.converter import (
+    ConversionResult,
+    ExcelConverter,
+    ImageConverter,
+    PPTConverter,
+    WordConverter,
+)
 from app.core.pdf_merger import MergeResult, PDFMerger
+from app.core.pdf_tools import (
+    CompressResult,
+    PDFCompressor,
+    PDFToImageConverter,
+    PDFToImageResult,
+)
 from app.core.validator import (
+    collect_excel_files,
     collect_image_files,
     collect_pdf_files,
     collect_ppt_files,
@@ -341,6 +354,388 @@ class _OfficeConvertPanel:
             )
 
 
+class _PDFBatchPanel:
+    """Shared base panel for batch PDF tools (PDF-to-Image and Compress PDF)."""
+
+    def __init__(
+        self,
+        root: ctk.CTk,
+        parent: ctk.CTkFrame,
+        empty_text: str,
+        action_text: str,
+        accent_color: str,
+    ) -> None:
+        self._root = root
+        self._accent_color = accent_color
+        self._files: list[Path] = []
+        saved_dir = load_settings().get("last_output_dir")
+        self._output_dir: Path = Path(saved_dir) if saved_dir else DEFAULT_OUTPUT_DIR
+        self._is_running = False
+
+        toolbar = ctk.CTkFrame(parent, fg_color="transparent")
+        toolbar.pack(fill="x", pady=(4, 10))
+
+        self._add_files_btn = ctk.CTkButton(
+            toolbar,
+            text="Add PDFs",
+            width=115,
+            height=34,
+            corner_radius=8,
+            fg_color=accent_color,
+            command=self._on_add_files,
+        )
+        self._add_files_btn.pack(side="left", padx=(0, 8))
+
+        self._add_folder_btn = ctk.CTkButton(
+            toolbar,
+            text="Add Folder",
+            width=115,
+            height=34,
+            corner_radius=8,
+            fg_color="#F3F4F6",
+            text_color=TEXT_DARK,
+            hover_color="#E5E7EB",
+            command=self._on_add_folder,
+        )
+        self._add_folder_btn.pack(side="left", padx=(0, 8))
+
+        self._clear_btn = ctk.CTkButton(
+            toolbar,
+            text="Clear List",
+            width=100,
+            height=34,
+            corner_radius=8,
+            fg_color="#F3F4F6",
+            text_color=TEXT_MUTED,
+            hover_color="#FEE2E2",
+            command=self._on_clear,
+        )
+        self._clear_btn.pack(side="right")
+
+        self._file_list = FileListFrame(
+            parent,
+            on_remove=self._on_remove,
+            empty_text=empty_text,
+            height=190,
+        )
+        self._file_list.pack(fill="both", expand=True, pady=(0, 12))
+
+        self._options_frame = ctk.CTkFrame(parent, fg_color="transparent")
+        self._options_frame.pack(fill="x", pady=(0, 10))
+        self._build_options(self._options_frame)
+
+        output_row = ctk.CTkFrame(parent, fg_color="transparent")
+        output_row.pack(fill="x", pady=(0, 10))
+
+        ctk.CTkLabel(output_row, text="Output Folder:", text_color=TEXT_DARK).pack(
+            side="left", padx=(0, 8)
+        )
+        self._output_entry = ctk.CTkEntry(
+            output_row,
+            fg_color="#F8FAFC",
+            border_color="#E2E8F0",
+            text_color=TEXT_DARK,
+        )
+        self._output_entry.insert(0, str(self._output_dir))
+        self._output_entry.configure(state="readonly")
+        self._output_entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
+
+        self._browse_btn = ctk.CTkButton(
+            output_row,
+            text="Browse",
+            width=90,
+            fg_color="#F3F4F6",
+            text_color=TEXT_DARK,
+            hover_color="#E5E7EB",
+            command=self._on_select_output_dir,
+        )
+        self._browse_btn.pack(side="left")
+
+        self._progress = ctk.CTkProgressBar(parent, progress_color=accent_color)
+        self._progress.set(0)
+        self._progress.pack(fill="x", pady=(0, 8))
+
+        footer = ctk.CTkFrame(parent, fg_color="transparent")
+        footer.pack(fill="x")
+
+        self._status_label = ctk.CTkLabel(footer, text="Ready", text_color=TEXT_MUTED)
+        self._status_label.pack(side="left")
+
+        self._action_btn = ctk.CTkButton(
+            footer,
+            text=action_text,
+            width=165,
+            height=40,
+            corner_radius=10,
+            fg_color=accent_color,
+            font=ctk.CTkFont(size=14, weight="bold"),
+            command=self._on_run,
+        )
+        self._action_btn.pack(side="right")
+
+    def _build_options(self, parent: ctk.CTkFrame) -> None:
+        pass
+
+    def _on_add_files(self) -> None:
+        selected = filedialog.askopenfilenames(
+            title="Select PDF Files", filetypes=[("PDF Files", "*.pdf")]
+        )
+        if selected:
+            self._files = collect_pdf_files(self._files + [Path(p) for p in selected])
+            self._refresh()
+
+    def _on_add_folder(self) -> None:
+        folder = filedialog.askdirectory(title="Select Folder Containing PDFs")
+        if folder:
+            self._files = collect_pdf_files(self._files + [Path(folder)])
+            self._refresh()
+
+    def _on_remove(self, file_path: Path) -> None:
+        if self._is_running:
+            return
+        self._files = [f for f in self._files if f != file_path]
+        self._refresh()
+
+    def _on_clear(self) -> None:
+        if self._is_running:
+            return
+        self._files.clear()
+        self._progress.set(0)
+        self._refresh()
+
+    def _refresh(self) -> None:
+        self._file_list.set_files(self._files)
+        text = f"{len(self._files)} PDF(s) queued" if self._files else "Ready"
+        self._status_label.configure(text=text)
+
+    def _on_select_output_dir(self) -> None:
+        folder = filedialog.askdirectory(title="Select Output Folder")
+        if not folder:
+            return
+        self._output_dir = Path(folder)
+        settings = load_settings()
+        settings["last_output_dir"] = str(self._output_dir)
+        save_settings(settings)
+        self._output_entry.configure(state="normal")
+        self._output_entry.delete(0, "end")
+        self._output_entry.insert(0, str(self._output_dir))
+        self._output_entry.configure(state="readonly")
+
+    def _set_controls(self, enabled: bool) -> None:
+        state = "normal" if enabled else "disabled"
+        for widget in (
+            self._add_files_btn,
+            self._add_folder_btn,
+            self._clear_btn,
+            self._browse_btn,
+            self._action_btn,
+        ):
+            widget.configure(state=state)
+
+    def _on_run(self) -> None:
+        raise NotImplementedError
+
+
+class _PDFToImagePanel(_PDFBatchPanel):
+    """Tool workspace for exporting PDF pages to PNG or JPG images."""
+
+    def __init__(self, root: ctk.CTk, parent: ctk.CTkFrame) -> None:
+        self._converter = PDFToImageConverter()
+        super().__init__(
+            root=root,
+            parent=parent,
+            empty_text="No PDFs queued. Add PDF files to export each page as PNG or JPG.",
+            action_text="Export Images",
+            accent_color="#0EA5E9",
+        )
+
+    def _build_options(self, parent: ctk.CTkFrame) -> None:
+        ctk.CTkLabel(parent, text="Format:", text_color=TEXT_DARK).pack(
+            side="left", padx=(0, 6)
+        )
+        self._format_var = ctk.StringVar(value="PNG")
+        self._format_menu = ctk.CTkOptionMenu(
+            parent,
+            values=["PNG", "JPG"],
+            variable=self._format_var,
+            width=100,
+        )
+        self._format_menu.pack(side="left", padx=(0, 18))
+
+        ctk.CTkLabel(parent, text="Resolution (DPI):", text_color=TEXT_DARK).pack(
+            side="left", padx=(0, 6)
+        )
+        self._dpi_var = ctk.StringVar(value="150")
+        self._dpi_menu = ctk.CTkOptionMenu(
+            parent,
+            values=["100", "150", "200", "300"],
+            variable=self._dpi_var,
+            width=100,
+        )
+        self._dpi_menu.pack(side="left")
+
+    def _on_run(self) -> None:
+        if self._is_running:
+            return
+        if not self._files:
+            messagebox.showwarning("No Files", "Please add at least one PDF file.")
+            return
+
+        self._is_running = True
+        self._set_controls(False)
+        self._progress.set(0)
+        self._status_label.configure(text="Exporting PDF pages...")
+
+        snapshot = list(self._files)
+        fmt = self._format_var.get()
+        dpi = int(self._dpi_var.get())
+        out_dir = self._output_dir
+
+        threading.Thread(
+            target=self._run_worker,
+            args=(snapshot, out_dir, fmt, dpi),
+            daemon=True,
+        ).start()
+
+    def _run_worker(
+        self, files: list[Path], out_dir: Path, fmt: str, dpi: int
+    ) -> None:
+        def on_progress(done: int, total: int, result: PDFToImageResult) -> None:
+            self._root.after(0, self._handle_progress, done, total, result)
+
+        results = self._converter.convert_batch(
+            files, output_dir=out_dir, image_format=fmt, dpi=dpi, on_progress=on_progress
+        )
+        self._root.after(0, self._handle_complete, results)
+
+    def _handle_progress(
+        self, done: int, total: int, result: PDFToImageResult
+    ) -> None:
+        self._progress.set(done / total if total else 1)
+        status = f"Exported {result.page_count} page(s)" if result.success else "Failed"
+        self._status_label.configure(
+            text=f"[{done}/{total}] {result.input_path.name}: {status}"
+        )
+
+    def _handle_complete(self, results: list[PDFToImageResult]) -> None:
+        self._is_running = False
+        self._set_controls(True)
+        failed = [r for r in results if not r.success]
+        total_pages = sum(r.page_count for r in results if r.success)
+
+        if failed:
+            lines = [f"- {r.input_path.name}: {r.error}" for r in failed]
+            self._status_label.configure(text="Completed with errors")
+            messagebox.showerror("Export Errors", "\n".join(lines))
+            return
+
+        self._status_label.configure(
+            text=f"Done! Exported {total_pages} page(s) to images."
+        )
+        messagebox.showinfo(
+            "Export Complete",
+            f"Successfully exported {total_pages} page(s) into:\n{self._output_dir}",
+        )
+
+
+class _PDFCompressPanel(_PDFBatchPanel):
+    """Tool workspace for compressing PDF files."""
+
+    QUALITY_LABELS = {
+        "Low (Smallest File)": "low",
+        "Medium (Balanced)": "medium",
+        "High (Best Quality)": "high",
+    }
+
+    def __init__(self, root: ctk.CTk, parent: ctk.CTkFrame) -> None:
+        self._compressor = PDFCompressor()
+        super().__init__(
+            root=root,
+            parent=parent,
+            empty_text="No PDFs queued. Add PDF files to reduce file size.",
+            action_text="Compress PDFs",
+            accent_color="#9333EA",
+        )
+
+    def _build_options(self, parent: ctk.CTkFrame) -> None:
+        ctk.CTkLabel(parent, text="Compression Level:", text_color=TEXT_DARK).pack(
+            side="left", padx=(0, 8)
+        )
+        self._quality_var = ctk.StringVar(value="Medium (Balanced)")
+        self._quality_menu = ctk.CTkOptionMenu(
+            parent,
+            values=list(self.QUALITY_LABELS.keys()),
+            variable=self._quality_var,
+            width=190,
+        )
+        self._quality_menu.pack(side="left")
+
+    def _on_run(self) -> None:
+        if self._is_running:
+            return
+        if not self._files:
+            messagebox.showwarning("No Files", "Please add at least one PDF file.")
+            return
+
+        self._is_running = True
+        self._set_controls(False)
+        self._progress.set(0)
+        self._status_label.configure(text="Compressing PDFs...")
+
+        snapshot = list(self._files)
+        quality = self.QUALITY_LABELS[self._quality_var.get()]
+        out_dir = self._output_dir
+
+        threading.Thread(
+            target=self._run_worker,
+            args=(snapshot, out_dir, quality),
+            daemon=True,
+        ).start()
+
+    def _run_worker(self, files: list[Path], out_dir: Path, quality: str) -> None:
+        def on_progress(done: int, total: int, result: CompressResult) -> None:
+            self._root.after(0, self._handle_progress, done, total, result)
+
+        results = self._compressor.compress_batch(
+            files, output_dir=out_dir, quality=quality, on_progress=on_progress
+        )
+        self._root.after(0, self._handle_complete, results)
+
+    def _handle_progress(self, done: int, total: int, result: CompressResult) -> None:
+        self._progress.set(done / total if total else 1)
+        status = "Compressed" if result.success else "Failed"
+        self._status_label.configure(
+            text=f"[{done}/{total}] {status}: {result.input_path.name}"
+        )
+
+    def _handle_complete(self, results: list[CompressResult]) -> None:
+        self._is_running = False
+        self._set_controls(True)
+        failed = [r for r in results if not r.success]
+
+        if failed:
+            lines = [f"- {r.input_path.name}: {r.error}" for r in failed]
+            self._status_label.configure(text="Completed with errors")
+            messagebox.showerror("Compression Errors", "\n".join(lines))
+            return
+
+        orig_total = sum(r.original_size for r in results)
+        comp_total = sum(r.compressed_size for r in results)
+        saved_pct = (
+            max(0.0, (orig_total - comp_total) / orig_total * 100.0)
+            if orig_total > 0
+            else 0.0
+        )
+        self._status_label.configure(
+            text=f"Done! Compressed {len(results)} PDF(s) ({saved_pct:.1f}% smaller)."
+        )
+        messagebox.showinfo(
+            "Compression Complete",
+            f"Compressed {len(results)} PDF(s) into:\n{self._output_dir}\n\n"
+            f"Original: {orig_total / 1024:.1f} KB → Compressed: {comp_total / 1024:.1f} KB ({saved_pct:.1f}% saved)",
+        )
+
+
 class MainWindow:
     """Main GUI window with modern card-grid dashboard and dedicated tool views."""
 
@@ -440,6 +835,41 @@ class MainWindow:
             ),
         )
         self._build_tool_view(
+            key="excel",
+            title="Excel to PDF",
+            subtitle="Convert Excel workbooks (.xls, .xlsx) into crisp, shareable PDFs.",
+            badge_text="X",
+            badge_color="#16A34A",
+            builder=lambda body: _OfficeConvertPanel(
+                root=self.root,
+                parent=body,
+                converter=ExcelConverter(),
+                merger=self._merger,
+                collector=collect_excel_files,
+                file_dialog_title="Select Excel Workbooks",
+                file_types=[("Excel Workbooks", "*.xls *.xlsx")],
+                empty_text="No Excel workbooks queued. Add .xls or .xlsx files to convert.",
+                merged_filename="combined_workbooks.pdf",
+                accent_color="#16A34A",
+            ),
+        )
+        self._build_tool_view(
+            key="pdf_to_image",
+            title="PDF to Images",
+            subtitle="Export each PDF page as a high-quality PNG or JPG image.",
+            badge_text="IMG",
+            badge_color="#0EA5E9",
+            builder=lambda body: _PDFToImagePanel(root=self.root, parent=body),
+        )
+        self._build_tool_view(
+            key="compress_pdf",
+            title="Compress PDF",
+            subtitle="Shrink PDF file sizes by optimizing and downscaling embedded images.",
+            badge_text="⇣",
+            badge_color="#9333EA",
+            builder=lambda body: _PDFCompressPanel(root=self.root, parent=body),
+        )
+        self._build_tool_view(
             key="merge",
             title="Merge PDF",
             subtitle="Combine PDFs in exact order (1st, then 2nd, etc.) without deleting any page.",
@@ -514,7 +944,7 @@ class MainWindow:
             btn.pack(side="left", padx=6)
             self._filter_buttons[label] = btn
 
-        self._grid_frame = ctk.CTkFrame(inner, fg_color="transparent")
+        self._grid_frame = ctk.CTkScrollableFrame(inner, fg_color="transparent")
         self._grid_frame.pack(fill="both", expand=True)
         for col in range(3):
             self._grid_frame.grid_columnconfigure(col, weight=1, uniform="cards")
@@ -538,6 +968,14 @@ class MainWindow:
             ),
             (
                 "Convert to PDF",
+                "Excel to PDF",
+                "Convert Excel spreadsheets (.xls, .xlsx) into crisp, ready-to-share PDF documents.",
+                "X",
+                "#16A34A",
+                lambda: self.show_view("excel"),
+            ),
+            (
+                "Convert to PDF",
                 "Image to PDF",
                 "Convert PNG, JPG, WebP, and BMP images into PDF pages or one combined PDF.",
                 "I",
@@ -551,6 +989,22 @@ class MainWindow:
                 "⇄",
                 "#E85D3F",
                 lambda: self.show_view("merge"),
+            ),
+            (
+                "Organize PDF",
+                "PDF to Images",
+                "Export every page of your PDF documents into crisp PNG or JPG images.",
+                "IMG",
+                "#0EA5E9",
+                lambda: self.show_view("pdf_to_image"),
+            ),
+            (
+                "Organize PDF",
+                "Compress PDF",
+                "Reduce PDF file size by downscaling embedded images and optimizing streams.",
+                "⇣",
+                "#9333EA",
+                lambda: self.show_view("compress_pdf"),
             ),
         ]
 

@@ -13,6 +13,7 @@ WINDOW_SIZE = "920x620"
 DEFAULT_OUTPUT_DIR = Path.home() / "Downloads" / APP_NAME
 SUPPORTED_EXTENSIONS = (".ppt", ".pptx")
 WORD_EXTENSIONS = (".doc", ".docx")
+EXCEL_EXTENSIONS = (".xls", ".xlsx")
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".bmp", ".webp", ".tif", ".tiff")
 PDF_EXTENSIONS = (".pdf",)
 

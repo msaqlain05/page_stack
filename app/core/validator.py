@@ -3,6 +3,7 @@
 from pathlib import Path
 from app.config import (
     DEFAULT_OUTPUT_DIR,
+    EXCEL_EXTENSIONS,
     IMAGE_EXTENSIONS,
     PDF_EXTENSIONS,
     SUPPORTED_EXTENSIONS,
@@ -79,3 +80,13 @@ def is_valid_image_file(file_path: Path) -> bool:
 def collect_image_files(paths: list[Path]) -> list[Path]:
     """Collect unique, valid image files from a list of files or directories."""
     return _collect_files(paths, IMAGE_EXTENSIONS)
+
+
+def is_valid_excel_file(file_path: Path) -> bool:
+    """Return True if the file exists and has a supported Excel extension."""
+    return _has_extension(file_path, EXCEL_EXTENSIONS)
+
+
+def collect_excel_files(paths: list[Path]) -> list[Path]:
+    """Collect unique, valid Excel files from a list of files or directories."""
+    return _collect_files(paths, EXCEL_EXTENSIONS)
