@@ -32,6 +32,7 @@ class _BaseOfficeConverter:
     """Shared batch conversion and LibreOffice fallback logic."""
 
     supported_extensions: tuple[str, ...] = ()
+    office_app_name: str = "Microsoft Office"
 
     def convert(self, input_path: Path, output_path: Path | None = None) -> Path:
         """Convert a single supported office file to PDF and return the output path."""
@@ -51,12 +52,35 @@ class _BaseOfficeConverter:
         if sys.platform == "win32":
             try:
                 return self._convert_with_windows_com(src, dst)
-            except ConversionError:
+            except ConversionError as com_err:
                 if self._find_soffice() is None:
-                    raise
+                    raise ConversionError(
+                        self._format_missing_office_message(com_err)
+                    ) from com_err
                 return self._convert_with_libreoffice(src, dst)
 
         return self._convert_with_libreoffice(src, dst)
+
+    def _format_missing_office_message(self, com_err: ConversionError) -> str:
+        """Return a clear, user-friendly message when Office and LibreOffice are missing."""
+        detail = str(com_err)
+        missing_indicators = (
+            "Invalid class string",
+            "Class not registered",
+            "-2147221005",
+            "-2147221164",
+            "pywin32 is required",
+        )
+        exts = ", ".join(self.supported_extensions)
+        if any(token in detail for token in missing_indicators):
+            return (
+                f"{self.office_app_name} is not installed on this computer, and LibreOffice was not found. "
+                f"Please install {self.office_app_name} or LibreOffice to convert {exts} files."
+            )
+        return (
+            f"{detail}\n\n"
+            f"LibreOffice fallback is also unavailable because LibreOffice was not found."
+        )
 
     def convert_batch(
         self,
@@ -98,9 +122,12 @@ class _BaseOfficeConverter:
         if found:
             return found
 
-        windows_candidate = Path(r"C:\Program Files\LibreOffice\program\soffice.exe")
-        if windows_candidate.is_file():
-            return str(windows_candidate)
+        for candidate in (
+            Path(r"C:\Program Files\LibreOffice\program\soffice.exe"),
+            Path(r"C:\Program Files (x86)\LibreOffice\program\soffice.exe"),
+        ):
+            if candidate.is_file():
+                return str(candidate)
         return None
 
     def _convert_with_libreoffice(self, src: Path, dst: Path) -> Path:
@@ -137,6 +164,7 @@ class PPTConverter(_BaseOfficeConverter):
     """Handles converting PowerPoint (.ppt, .pptx) presentations to PDF."""
 
     supported_extensions = SUPPORTED_EXTENSIONS
+    office_app_name = "Microsoft PowerPoint"
 
     def _convert_with_windows_com(self, src: Path, dst: Path) -> Path:
         try:
@@ -179,6 +207,7 @@ class WordConverter(_BaseOfficeConverter):
     """Handles converting Word (.doc, .docx) documents to PDF."""
 
     supported_extensions = WORD_EXTENSIONS
+    office_app_name = "Microsoft Word"
 
     def _convert_with_windows_com(self, src: Path, dst: Path) -> Path:
         try:

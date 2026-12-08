@@ -186,3 +186,33 @@ def test_image_converter_converts_rgba_png_and_jpg_to_pdf(tmp_path: Path) -> Non
     assert all(r.success for r in results)
     assert len(PdfReader(str(out_dir / "logo.pdf")).pages) == 1
     assert len(PdfReader(str(out_dir / "photo.pdf")).pages) == 1
+
+
+def test_missing_office_and_libreoffice_raises_friendly_error(tmp_path: Path) -> None:
+    ppt = tmp_path / "deck.pptx"
+    ppt.write_bytes(b"ppt")
+    converter = PPTConverter()
+
+    with (
+        patch("app.core.converter.sys.platform", "win32"),
+        patch.object(
+            PPTConverter,
+            "_convert_with_windows_com",
+            side_effect=ConversionError("PowerPoint failed: (-2147221005, 'Invalid class string')"),
+        ),
+        patch.object(PPTConverter, "_find_soffice", return_value=None),
+    ):
+        with pytest.raises(ConversionError) as exc_info:
+            converter.convert(ppt, tmp_path / "deck.pdf")
+
+    msg = str(exc_info.value)
+    assert "Microsoft PowerPoint is not installed" in msg
+    assert "LibreOffice was not found" in msg
+
+
+def test_app_data_and_resource_paths() -> None:
+    from app.config import APP_NAME, get_app_data_dir, get_resource_path
+
+    app_data = get_app_data_dir()
+    assert app_data.name == APP_NAME
+    assert get_resource_path("assets/app.ico").name == "app.ico"

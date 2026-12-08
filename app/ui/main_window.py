@@ -14,6 +14,9 @@ from app.config import (
     DEFAULT_OUTPUT_DIR,
     GITHUB_URL,
     WINDOW_SIZE,
+    get_resource_path,
+    load_settings,
+    save_settings,
 )
 from app.core.converter import ConversionResult, ImageConverter, PPTConverter, WordConverter
 from app.core.pdf_merger import MergeResult, PDFMerger
@@ -57,8 +60,9 @@ class _OfficeConvertPanel:
         self._merged_filename = merged_filename
         self._accent_color = accent_color
 
+        saved_dir = load_settings().get("last_output_dir")
         self._files: list[Path] = []
-        self._output_dir: Path = DEFAULT_OUTPUT_DIR
+        self._output_dir: Path = Path(saved_dir) if saved_dir else DEFAULT_OUTPUT_DIR
         self._is_converting = False
 
         self._build(parent, empty_text)
@@ -222,6 +226,9 @@ class _OfficeConvertPanel:
         if not folder:
             return
         self._output_dir = Path(folder)
+        settings = load_settings()
+        settings["last_output_dir"] = str(self._output_dir)
+        save_settings(settings)
         self._output_entry.configure(state="normal")
         self._output_entry.delete(0, "end")
         self._output_entry.insert(0, str(self._output_dir))
@@ -345,6 +352,13 @@ class MainWindow:
         self.root.title(f"{APP_NAME} v{APP_VERSION}")
         self.root.geometry(WINDOW_SIZE)
         self.root.minsize(820, 560)
+
+        icon_path = get_resource_path("assets/app.ico")
+        if icon_path.is_file():
+            try:
+                self.root.iconbitmap(str(icon_path))
+            except Exception:
+                pass
 
         self._merger = PDFMerger()
         self._pdf_files: list[Path] = []
